@@ -476,7 +476,7 @@ $("open-defaults").onclick = () => {
   const draft = { fields: { ...app.settings.defaults } };
   const wide = (k) => k === "description" || k === "notes";
   showDialog(h("h2", {}, "Defaults for new books"),
-    h("p", { className: "soft" }, "Every book you add starts with these values, and you can change them on each book. When a lookup finds a binding, language or edition, that is used instead. Books already in a batch keep their values."),
+    h("p", { className: "soft" }, "Every book you add starts with these values, and you can change them on each book. When a lookup finds a binding or language, that is used instead. Books already in a batch keep their values."),
     h("div", { className: "fields" }, Object.keys(draft.fields).map((k) =>
       h("label", { className: wide(k) ? "wide" : "" }, LABELS[k], input(draft, k)))),
     h("div", { className: "actions" }, h("button", { onclick: closeDialog }, "Cancel"),

@@ -104,3 +104,12 @@ def test_defaults_fill_new_books_but_lookups_win(app, c, batch, monkeypatch):
     got = [i["fields"] for i in items(c, batch)]
     assert {(f["condition"], f["jacket"]) for f in got} == {("Good", "No Jacket")}
     assert [f["binding"] for f in got] == ["Soft cover", "Hardcover", "Hardcover"]
+
+
+def test_removed_defaults_in_an_old_config_are_ignored(c, batch):
+    path = config.data_dir() / "config.json"
+    path.write_text(json.dumps({"defaults": {"signed": "Signed by Author(s)", "edition": "1st Edition",
+                                             "printing": "1st Printing", "condition": "Good"}}))
+    c.post(f"/api/batches/{batch}/items", json={"blank": True})
+    fields = items(c, batch)[0]["fields"]
+    assert fields["condition"] == "Good" and not {"signed", "edition", "printing"} & set(fields)

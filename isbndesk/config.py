@@ -20,9 +20,9 @@ DEFAULTS = {
     "sku_next": 1,
     "author_last_first": True,
     # Starting values for new books. Looked-up details win over these.
-    "defaults": {"condition": "", "jacket": "", "binding": "", "type": "", "edition": "",
-                 "printing": "", "signed": "", "language": "", "quantity": "1", "price": "",
-                 "cost": "", "location": "", "catalog": "", "description": "", "notes": ""},
+    "defaults": {"condition": "", "jacket": "", "binding": "", "type": "", "language": "",
+                 "quantity": "1", "price": "", "cost": "", "location": "", "catalog": "",
+                 "description": "", "notes": ""},
 }
 ENV_KEYS = {"google": "GOOGLE_BOOKS_API_KEY", "isbndb": "ISBNDB_API_KEY"}
 _lock = threading.RLock()
@@ -43,7 +43,8 @@ def load() -> dict:
             saved = json.loads(path.read_text(encoding="utf-8"))
             for k, v in saved.items():
                 if k in ("keys", "defaults"):
-                    cfg[k].update(v)
+                    # Ignore names this version does not use, such as removed defaults.
+                    cfg[k].update({n: x for n, x in v.items() if n in cfg[k]})
                 elif k in cfg:
                     cfg[k] = v
         known = [s["id"] for s in cfg["sources"]]
