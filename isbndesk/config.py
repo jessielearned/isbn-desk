@@ -4,7 +4,28 @@ import os
 import threading
 from pathlib import Path
 
+PHRASES = [
+    {"group": "Overall", "phrases": [
+        "Clean, tight copy", "Appears unread", "Light shelf wear", "Moderate shelf wear",
+        "Heavy wear", "Reading copy only"]},
+    {"group": "Cover and spine", "phrases": [
+        "Light edge wear", "Corners bumped", "Corners rubbed", "Cover creased", "Small tear to cover",
+        "Sticker residue on cover", "Spine creased", "Spine faded", "Spine leans slightly"]},
+    {"group": "Pages and binding", "phrases": [
+        "Pages clean and unmarked", "Pages yellowed with age", "Light foxing",
+        "Underlining or highlighting in text", "Notes in margins", "Dog-eared pages",
+        "Water stain, not affecting text", "Binding tight", "Binding loose", "Hinge cracked"]},
+    {"group": "Jacket", "phrases": [
+        "Jacket has light edge wear", "Jacket has small tears", "Jacket faded on spine",
+        "Jacket is price-clipped", "Jacket is not price-clipped", "Jacket in protective cover",
+        "Jacket missing"]},
+    {"group": "Marks and history", "phrases": [
+        "Ex-library with usual stamps and labels", "Remainder mark on edge",
+        "Previous owner's name inside", "Gift inscription inside", "Bookplate inside"]},
+]
+
 DEFAULTS = {
+    "phrases": PHRASES,
     "keys": {"google": "", "isbndb": ""},
     # Order is priority: the first source with a value for a field wins.
     "sources": [
@@ -86,6 +107,8 @@ def update(changes: dict) -> None:
             known = {s["id"] for s in DEFAULTS["sources"]}
             cfg["sources"] = [{"id": s["id"], "on": bool(s["on"])}
                               for s in changes["sources"] if s.get("id") in known]
+        if "phrases" in changes:
+            cfg["phrases"] = clean_phrases(changes["phrases"])
         if "sku_prefix" in changes:
             cfg["sku_prefix"] = str(changes["sku_prefix"]).strip()[:20]
         for k, low, high in (("sku_width", 1, 12), ("sku_next", 1, 10**12)):
@@ -97,6 +120,21 @@ def update(changes: dict) -> None:
             if k in cfg["defaults"]:
                 cfg["defaults"][k] = str(v).strip()
         save(cfg)
+
+
+def clean_phrases(groups):
+    """Tidy an edited phrase list, dropping blanks, repeats and closing full stops."""
+    out, seen = [], set()
+    for g in groups:
+        phrases = []
+        for p in g["phrases"]:
+            p = " ".join(str(p).split()).rstrip(".")[:300]
+            if p and p.lower() not in seen:
+                seen.add(p.lower())
+                phrases.append(p)
+        if phrases:
+            out.append({"group": " ".join(str(g["group"]).split())[:60] or "Other", "phrases": phrases[:100]})
+    return out[:30]
 
 
 def take_sku() -> str:

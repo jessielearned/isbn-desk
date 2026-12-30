@@ -131,3 +131,12 @@ button.cover.shot { cursor: pointer; }
 .stage { position: relative; display: inline-block; cursor: crosshair; touch-action: none; user-select: none; }
 .sel { position: absolute; border: 2px solid var(--cloth); background: rgb(255 223 107 / .3); pointer-events: none; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+.builder { margin-top: 6px; }
+.builder summary { cursor: pointer; color: var(--cloth); padding: 2px 0; }
+.phrases { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 10px; }
+.phrases > span { flex-basis: 100%; font-size: 14px; }
+.phrase { padding: 3px 9px; font-size: 14px; white-space: normal; text-align: left; }
+.phrase[aria-pressed=true] { background: var(--cloth); border-color: var(--cloth); color: #fff; }
+.phrase-group { display: grid; gap: 5px; margin: 14px 0; }
+.phrase-group input { font-weight: 600; }

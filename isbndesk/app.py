@@ -101,7 +101,7 @@ def create_app(start_worker=True):
     @app.get("/api/state")
     def state():
         return jsonify(
-            batches=db.batches(), settings=config.public(), vocab=exporters.VOCAB,
+            batches=db.batches(), settings=config.public(), standard_phrases=config.PHRASES, vocab=exporters.VOCAB,
             formats={k: v["name"] for k, v in exporters.FORMATS.items()},
             sources={k: {n: v[n] for n in ("name", "needs_key", "about", "url")}
                      for k, v in providers.SOURCES.items()})
@@ -171,6 +171,8 @@ def create_app(start_worker=True):
             changes = dict(data.get("fields") or {})
             changes.pop("sku", None)  # item IDs must stay unique
             db.update_fields(ids, changes)
+        elif action == "describe":
+            db.describe(ids, [p for p in (str(x).strip() for x in data.get("phrases") or []) if p])
         elif action == "delete":
             with db.connect() as c:
                 gone = [r["id"] for i in ids for r in c.execute("SELECT id FROM photos WHERE item_id=?", (i,))]

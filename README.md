@@ -7,6 +7,7 @@ A web app you run on your own computer to look up books by ISBN, prepare listing
 - Metadata from several sources, merged in the order you choose. You can pick a different source's value for any field.
 - Cover thumbnails in three sizes, with a large version of each.
 - Choose default values for new books, such as condition and jacket condition.
+- Build condition descriptions by clicking phrases, for one book or many, with a phrase list you can edit.
 - Scan photos of your copies from a USB flatbed or multifunction printer.
 - Set condition, price, location and other fields for many books at once.
 - Export for HomeBase (AbeBooks), Biblio, CSV or TSV, with a check for missing prices, duplicate IDs and similar problems first.

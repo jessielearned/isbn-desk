@@ -188,9 +188,14 @@ function input(item, field, props = {}) {
 async function saveField(item, field, value) {
   item.fields[field] = value;
   if (item.id === undefined) return;
-  await api("PATCH", `/api/items/${item.id}`, { [field]: value });
-  await refresh();
+  // Save in order, so quick changes to one field cannot overtake each other.
+  saves += 1;
+  const mine = saveQueue.then(() => api("PATCH", `/api/items/${item.id}`, { [field]: value }));
+  saveQueue = mine.catch(() => {});
+  try { await mine; } finally { saves -= 1; }
+  if (!saves) await refresh();
 }
+let saves = 0, saveQueue = Promise.resolve();
 
 function row(item) {
   const f = item.fields, title = f.title || (item.isbn ? item.isbn : "Untitled book");
@@ -290,10 +295,91 @@ function drawDrawer(item) {
         h("a", { href: `https://www.abebooks.com/servlet/SearchResults?isbn=${isbn}`, target: "_blank", rel: "noreferrer" }, "Prices on AbeBooks"),
         h("a", { href: `https://www.biblio.com/search.php?stage=1&isbn=${isbn}`, target: "_blank", rel: "noreferrer" }, "Prices on Biblio"))] : []),
     ...errors,
-    h("div", { className: "fields" }, DETAIL.map(([field, label, wide]) => h("div", { className: wide ? "wide" : "" },
-      h("label", {}, label, input(item, field)), alternatives(field))))].filter(Boolean));
+    h("div", { className: "fields" }, DETAIL.map(([field, label, wide]) => {
+      const box = input(item, field);
+      return h("div", { className: wide ? "wide" : "" }, h("label", {}, label, box), alternatives(field),
+        field === "description" && item.id && descriptionBuilder(item, box));
+    }))].filter(Boolean));
   $("drawer").hidden = false;
   document.body.classList.add("with-drawer");
+}
+
+/* ---- description builder ---- */
+const phrasePattern = (p) => new RegExp(`(^|[.!?]\\s+|\\n\\s*)${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([.!?]+(?=\\s|$)|$)`, "i");
+const hasPhrase = (text, p) => phrasePattern(p).test(text.trimEnd());
+
+// Each phrase is its own sentence, so it can be taken out again cleanly.
+function togglePhrase(text, p) {
+  text = text.trimEnd();
+  if (hasPhrase(text, p)) return text.replace(phrasePattern(p), "$1").replace(/ {2,}/g, " ").trim();
+  if (text && !/[.!?]$/.test(text)) text += ".";
+  return `${text} ${p}${/[.!?]$/.test(p) ? "" : "."}`.trim();
+}
+
+function phraseButtons(isOn, toggle) {
+  const all = [];
+  const sync = () => all.forEach(([p, b]) => b.setAttribute("aria-pressed", String(isOn(p))));
+  const el = h("div", {}, app.settings.phrases.map((g) => h("div", { className: "phrases", role: "group", "aria-label": g.group },
+    h("span", { className: "soft" }, g.group),
+    g.phrases.map((p) => {
+      const b = h("button", { type: "button", className: "phrase", onclick: () => { toggle(p); sync(); } }, p);
+      all.push([p, b]);
+      return b;
+    }))));
+  sync();
+  return { el, sync };
+}
+
+function descriptionBuilder(item, box) {
+  const buttons = phraseButtons((p) => hasPhrase(box.value, p), (p) => {
+    box.value = togglePhrase(box.value, p);
+    saveField(item, "description", box.value);
+  });
+  box.addEventListener("input", buttons.sync);
+  return h("details", { className: "builder", open: store.get("builder") !== "closed",
+    ontoggle: (e) => store.set("builder", e.target.open ? "open" : "closed") },
+  h("summary", {}, "Build from phrases"), buttons.el,
+  h("button", { type: "button", className: "link", onclick: editPhrases }, "Edit phrases"));
+}
+
+function describeSelected() {
+  const chosen = new Set(), n = picked.size;
+  const go = h("button", { className: "primary", disabled: true, onclick: async () => {
+    closeDialog();
+    await bulk("describe", { phrases: [...chosen] });
+    toast(`Added to ${n} ${n === 1 ? "description" : "descriptions"}.`);
+  } }, "Add to descriptions");
+  const buttons = phraseButtons((p) => chosen.has(p), (p) => { chosen.delete(p) || chosen.add(p); go.disabled = !chosen.size; });
+  showDialog(h("h2", {}, `Add to ${n} ${n === 1 ? "description" : "descriptions"}`),
+    h("p", { className: "soft" }, "Phrases go after any text already there. A book that already has a phrase is not given it twice."),
+    buttons.el, h("div", { className: "actions" }, h("button", { onclick: closeDialog }, "Cancel"), go));
+}
+
+function editPhrases() {
+  const list = h("div");
+  const add = (g) => {
+    const name = h("input", { value: g.group, "aria-label": "Group name" });
+    const text = h("textarea", { rows: Math.max(3, g.phrases.length), value: g.phrases.join("\n"), "aria-label": "Phrases, one per line" });
+    const el = h("div", { className: "phrase-group" }, name, text);
+    el.read = () => ({ group: name.value, phrases: text.value.split("\n") });
+    list.append(el);
+    return name;
+  };
+  app.settings.phrases.forEach(add);
+  showDialog(h("h2", {}, "Edit phrases"),
+    h("p", { className: "soft" }, "Put one phrase on each line. Empty a group to remove it. Descriptions you have already written do not change."), list,
+    h("div", { className: "tools" },
+      h("button", { onclick: () => add({ group: "", phrases: [] }).focus() }, "Add a group"),
+      h("button", { onclick: () => { list.replaceChildren(); app.standard_phrases.forEach(add); } }, "Go back to the standard phrases")),
+    h("div", { className: "actions" }, h("button", { onclick: closeDialog }, "Cancel"),
+      h("button", { className: "primary", onclick: async () => {
+        await api("PUT", "/api/settings", { phrases: [...list.children].map((el) => el.read()) });
+        closeDialog();
+        await refresh();
+        const item = items.find((i) => i.id === openId);
+        if (item) drawDrawer(item);
+        toast("Phrases saved.");
+      } }, "Save phrases")));
 }
 
 /* ---- scanning photos ---- */
@@ -632,6 +718,7 @@ $("bulk").onsubmit = (e) => {
 $("bulk").onclick = (e) => {
   const act = e.target.dataset?.act;
   if (act === "delete") confirmDialog(`Remove ${picked.size} from this batch?`, "Everything you entered for them is lost, including scanned photos.", "Remove", () => bulk("delete"));
+  else if (act === "describe") describeSelected();
   else if (act) bulk(act);
 };
 const size = $("cover-size");

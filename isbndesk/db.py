@@ -1,5 +1,6 @@
 """SQLite storage. An item's listing fields are one JSON object."""
 import json
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -97,6 +98,27 @@ def update_fields(ids, changes):
             if row:
                 c.execute("UPDATE items SET fields=?, rev=rev+1 WHERE id=?",
                           (json.dumps({**json.loads(row["fields"]), **changes}), i))
+
+
+def add_phrase(text, phrase):
+    """Append a phrase as its own sentence unless the text already has that sentence."""
+    text = text.rstrip()
+    if re.search(rf"(^|[.!?]\s+|\n\s*){re.escape(phrase)}([.!?]+(?=\s|$)|$)", text, re.I):
+        return text
+    if text and text[-1] not in ".!?":
+        text += "."
+    return f"{text} {phrase}{'' if phrase[-1] in '.!?' else '.'}".strip()
+
+
+def describe(ids, phrases):
+    with connect() as c:
+        for i in ids:
+            row = c.execute("SELECT fields FROM items WHERE id=?", (i,)).fetchone()
+            if row:
+                fields = json.loads(row["fields"])
+                for p in phrases:
+                    fields["description"] = add_phrase(fields.get("description", ""), p)
+                c.execute("UPDATE items SET fields=?, rev=rev+1 WHERE id=?", (json.dumps(fields), i))
 
 
 def claim(limit):
