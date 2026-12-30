@@ -1,0 +1,104 @@
+"""Settings live in a data folder outside the source tree, so keys never reach git."""
+import json
+import os
+import threading
+from pathlib import Path
+
+DEFAULTS = {
+    "keys": {"google": "", "isbndb": ""},
+    # Order is priority: the first source with a value for a field wins.
+    "sources": [
+        {"id": "isbndb", "on": True},
+        {"id": "google", "on": True},
+        {"id": "openlibrary", "on": True},
+        {"id": "loc", "on": True},
+        {"id": "wikipedia", "on": False},
+    ],
+    # The prefix keeps new IDs from colliding with listings already in HomeBase.
+    "sku_prefix": "N",
+    "sku_width": 6,
+    "sku_next": 1,
+    "author_last_first": True,
+    "defaults": {"condition": "", "binding": "", "quantity": "1", "location": ""},
+}
+ENV_KEYS = {"google": "GOOGLE_BOOKS_API_KEY", "isbndb": "ISBNDB_API_KEY"}
+_lock = threading.RLock()
+
+
+def data_dir() -> Path:
+    default = Path.home() / ".local" / "share" / "isbn-desk"
+    path = Path(os.environ.get("ISBN_DESK_DATA") or default)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def load() -> dict:
+    with _lock:
+        cfg = json.loads(json.dumps(DEFAULTS))
+        path = data_dir() / "config.json"
+        if path.exists():
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            for k, v in saved.items():
+                if k in ("keys", "defaults"):
+                    cfg[k].update(v)
+                elif k in cfg:
+                    cfg[k] = v
+        known = [s["id"] for s in cfg["sources"]]
+        cfg["sources"] += [s for s in DEFAULTS["sources"] if s["id"] not in known]
+        return cfg
+
+
+def save(cfg: dict) -> None:
+    with _lock:
+        path = data_dir() / "config.json"
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+        os.replace(tmp, path)
+
+
+def key(name: str) -> str:
+    return os.environ.get(ENV_KEYS[name], "") or load()["keys"].get(name, "")
+
+
+def public() -> dict:
+    """Settings for the browser: reports which keys are set, never their values."""
+    cfg = load()
+    cfg["keys"] = {
+        k: "environment" if os.environ.get(env) else "saved" if cfg["keys"].get(k) else ""
+        for k, env in ENV_KEYS.items()
+    }
+    return cfg
+
+
+def update(changes: dict) -> None:
+    with _lock:
+        cfg = load()
+        for k, v in (changes.get("keys") or {}).items():
+            if k in ENV_KEYS and isinstance(v, str):
+                cfg["keys"][k] = v.strip()
+        if "sources" in changes:
+            known = {s["id"] for s in DEFAULTS["sources"]}
+            cfg["sources"] = [{"id": s["id"], "on": bool(s["on"])}
+                              for s in changes["sources"] if s.get("id") in known]
+        if "sku_prefix" in changes:
+            cfg["sku_prefix"] = str(changes["sku_prefix"]).strip()[:20]
+        for k, low, high in (("sku_width", 1, 12), ("sku_next", 1, 10**12)):
+            if k in changes:
+                cfg[k] = min(high, max(low, int(changes[k])))
+        if "author_last_first" in changes:
+            cfg["author_last_first"] = bool(changes["author_last_first"])
+        for k, v in (changes.get("defaults") or {}).items():
+            if k in cfg["defaults"]:
+                cfg["defaults"][k] = str(v).strip()
+        save(cfg)
+
+
+def take_sku() -> str:
+    with _lock:
+        cfg = load()
+        number = cfg["sku_next"]
+        cfg["sku_next"] = number + 1
+        save(cfg)
+        return f"{cfg['sku_prefix']}{number:0{cfg['sku_width']}d}"

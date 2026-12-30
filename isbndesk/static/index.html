@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISBN Desk</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<aside id="side">
+  <h1>ISBN Desk</h1>
+  <nav id="stack" aria-label="Batches"></nav>
+  <button id="new-batch">New batch</button>
+  <button id="open-settings" class="quiet">Sources and settings</button>
+</aside>
+<main>
+  <form id="scan">
+    <label for="scan-box">Scan, type or paste ISBNs</label>
+    <div class="scan-row">
+      <textarea id="scan-box" rows="1" spellcheck="false" autocomplete="off" autofocus></textarea>
+      <button type="submit" class="primary">Add to batch</button>
+      <button type="button" id="preview">Look up only</button>
+    </div>
+    <div class="scan-more">
+      <button type="button" id="pick-file" class="link">Add from a text or CSV file</button>
+      <button type="button" id="find-title" class="link">Find by title or author</button>
+      <button type="button" id="add-blank" class="link">Add a book without an ISBN</button>
+      <input type="file" id="file" accept=".txt,.csv,.tsv,text/*" hidden>
+    </div>
+  </form>
+  <section id="batch" hidden>
+    <header id="batch-head">
+      <input id="batch-name" aria-label="Batch name">
+      <span id="progress" role="status"></span>
+      <span class="grow"></span>
+      <label class="inline">Covers
+        <select id="cover-size"><option value="small">Small</option><option value="medium">Medium</option><option value="big">Large</option></select>
+      </label>
+      <button id="export" class="primary">Export</button>
+      <button id="delete-batch" class="quiet">Delete batch</button>
+    </header>
+    <form id="bulk" hidden>
+      <strong id="bulk-count"></strong>
+      <label class="inline">Set <select id="bulk-field"></select></label>
+      <span id="bulk-value-slot"></span>
+      <button type="submit">Apply</button>
+      <span class="grow"></span>
+      <button type="button" data-act="copy">Add another copy</button>
+      <button type="button" data-act="retry">Look up again</button>
+      <button type="button" data-act="delete" class="danger">Remove</button>
+    </form>
+    <div id="table-wrap"><table>
+      <thead><tr>
+        <th><input type="checkbox" id="all" aria-label="Select all books"></th>
+        <th>Cover</th><th>Book</th><th>Item ID</th><th>Condition</th><th>Jacket</th>
+        <th>Binding</th><th>Price</th><th>Qty</th><th>Location</th><th><span class="sr">Details</span></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </section>
+  <p id="empty" hidden></p>
+</main>
+<aside id="drawer" hidden aria-label="Book details"></aside>
+<dialog id="dialog"></dialog>
+<dialog id="viewer" aria-label="Large cover"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

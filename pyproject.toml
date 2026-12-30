@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68,<81"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "isbn-desk"
+version = "0.1.0"
+description = "Local web app for ISBN lookups and bulk bookseller listings, built on isbnlib and isbntools"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "flask>=3.0",
+  "waitress>=3.0",
+  "isbnlib>=3.10.14",
+  "isbntools>=4.3.29",
+  "isbnlib-loc>=1.0.2",
+  # isbnlib imports pkg_resources, which setuptools 81+ no longer ships
+  "setuptools<81",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+isbn-desk = "isbndesk.__main__:main"
+
+[tool.setuptools]
+packages = ["isbndesk"]
+
+[tool.setuptools.package-data]
+isbndesk = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore:pkg_resources", "ignore::DeprecationWarning"]

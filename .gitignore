@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+# never commit local data, keys or exports
+.env
+*.sqlite*
+config.json
+exports/
