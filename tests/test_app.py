@@ -89,3 +89,18 @@ def test_other_websites_are_refused(c):
 
 def test_bad_isbn_lookup(c):
     assert c.get("/api/lookup?isbn=123").status_code == 400
+
+
+def test_defaults_fill_new_books_but_lookups_win(app, c, batch, monkeypatch):
+    other = "9780306406157"
+    monkeypatch.setitem(providers.SOURCES["openlibrary"], "fetch",
+                        lambda i: {ISBN: {"title": "Fox", "binding": "Soft cover"}, other: {"title": "Codes"}})
+    c.put("/api/settings", json={"defaults": {"condition": "Good", "jacket": "No Jacket",
+                                              "binding": "Hardcover", "unknown": "x"}})
+    assert "unknown" not in c.get("/api/state").json["settings"]["defaults"]
+    c.post(f"/api/batches/{batch}/items", json={"text": f"{ISBN} {other}"})
+    c.post(f"/api/batches/{batch}/items", json={"blank": True})
+    app.worker.step()
+    got = [i["fields"] for i in items(c, batch)]
+    assert {(f["condition"], f["jacket"]) for f in got} == {("Good", "No Jacket")}
+    assert [f["binding"] for f in got] == ["Soft cover", "Hardcover", "Hardcover"]

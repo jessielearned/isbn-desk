@@ -19,7 +19,10 @@ DEFAULTS = {
     "sku_width": 6,
     "sku_next": 1,
     "author_last_first": True,
-    "defaults": {"condition": "", "binding": "", "quantity": "1", "location": ""},
+    # Starting values for new books. Looked-up details win over these.
+    "defaults": {"condition": "", "jacket": "", "binding": "", "type": "", "edition": "",
+                 "printing": "", "signed": "", "language": "", "quantity": "1", "price": "",
+                 "cost": "", "location": "", "catalog": "", "description": "", "notes": ""},
 }
 ENV_KEYS = {"google": "GOOGLE_BOOKS_API_KEY", "isbndb": "ISBNDB_API_KEY"}
 _lock = threading.RLock()

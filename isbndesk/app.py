@@ -14,6 +14,10 @@ CHUNK = 20
 MAX_ADD = 2000
 
 
+def new_book_defaults():
+    return {k: v for k, v in config.load()["defaults"].items() if v}
+
+
 class Worker:
     def __init__(self):
         self.wake = threading.Event()
@@ -41,8 +45,9 @@ class Worker:
         except Exception:
             results = {}
         failed = {"fields": {}, "sources": {}, "covers": [], "errors": {"lookup": "failed unexpectedly"}}
+        defaults = {k: v for k, v in new_book_defaults().items() if k in lookup.LOOKUP_FIELDS}
         for item_id, isbn in todo:
-            db.finish(item_id, results.get(isbn, failed))
+            db.finish(item_id, results.get(isbn, failed), defaults)
         return True
 
 
@@ -134,13 +139,15 @@ def create_app(start_worker=True):
         data = body()
         if bid not in [b["id"] for b in db.batches()]:
             abort(404)
-        defaults = {k: v for k, v in config.load()["defaults"].items() if v}
+        defaults = new_book_defaults()
         if data.get("blank"):
             iid = db.add_item(bid, "", {**defaults, "sku": config.take_sku()}, "manual")
             return jsonify(added=[iid], rejected=[])
         good, bad = lookup.extract(str(data.get("text") or ""))
         if len(good) > MAX_ADD:
             return jsonify(error=f"Add at most {MAX_ADD} ISBNs at a time."), 400
+        # Defaults a lookup might also supply, such as binding, wait until it has finished.
+        defaults = {k: v for k, v in defaults.items() if k not in lookup.LOOKUP_FIELDS}
         added = [db.add_item(bid, i, {**defaults, "sku": config.take_sku()}, "queued") for i in good]
         worker.wake.set()
         return jsonify(added=added, rejected=bad)

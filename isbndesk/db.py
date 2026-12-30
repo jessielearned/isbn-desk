@@ -100,14 +100,14 @@ def claim(limit):
     return [(r["id"], r["isbn"]) for r in rows]
 
 
-def finish(item_id, result):
-    """Store a lookup. Values typed while it ran are kept: only blanks are filled."""
+def finish(item_id, result, defaults=None):
+    """Store a lookup. Typed values are kept; blanks get looked-up values, then defaults."""
     with connect() as c:
         row = c.execute("SELECT fields FROM items WHERE id=?", (item_id,)).fetchone()
         if not row:
             return
         fields = json.loads(row["fields"])
-        for k, v in result["fields"].items():
+        for k, v in [*result["fields"].items(), *(defaults or {}).items()]:
             if not fields.get(k):
                 fields[k] = v
         status = "found" if result["sources"] else "failed" if result["errors"] else "missing"

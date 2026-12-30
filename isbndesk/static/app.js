@@ -456,23 +456,36 @@ $("open-settings").onclick = () => {
   drawSources();
   const flip = h("input", { type: "checkbox", checked: s.author_last_first });
   const prefix = h("input", { value: s.sku_prefix }), next = h("input", { type: "number", min: 1, value: s.sku_next }), width = h("input", { type: "number", min: 1, max: 12, value: s.sku_width });
-  const dflt = { fields: { ...s.defaults } };
   showDialog(h("h2", {}, "Sources and settings"),
     h("p", { className: "soft" }, "When sources disagree, the one nearest the top wins. You can still pick another value for each book."), list,
     h("h3", {}, "Item IDs"),
     h("p", { className: "soft" }, "Keep a prefix that HomeBase does not already use. Importing an ID that exists there could change that listing."),
     h("div", { className: "fields" }, h("label", {}, "Prefix", prefix), h("label", {}, "Next number", next), h("label", {}, "Digits", width)),
-    h("h3", {}, "New books start with"),
-    h("div", { className: "fields" }, ["condition", "binding", "quantity", "location"].map((k) => h("label", {}, LABELS[k], input(dflt, k)))),
     h("label", { className: "choice" }, flip, h("span", {}, "Write authors as Surname, First name")),
     h("div", { className: "actions" }, h("button", { onclick: closeDialog }, "Cancel"),
       h("button", { className: "primary", onclick: async () => {
         await api("PUT", "/api/settings", { sources: order, keys, sku_prefix: prefix.value, sku_next: Number(next.value) || 1,
-          sku_width: Number(width.value) || 6, author_last_first: flip.checked, defaults: dflt.fields });
+          sku_width: Number(width.value) || 6, author_last_first: flip.checked });
         closeDialog();
         await refresh();
         toast("Settings saved.");
       } }, "Save settings")));
+};
+
+$("open-defaults").onclick = () => {
+  const draft = { fields: { ...app.settings.defaults } };
+  const wide = (k) => k === "description" || k === "notes";
+  showDialog(h("h2", {}, "Defaults for new books"),
+    h("p", { className: "soft" }, "Every book you add starts with these values, and you can change them on each book. When a lookup finds a binding, language or edition, that is used instead. Books already in a batch keep their values."),
+    h("div", { className: "fields" }, Object.keys(draft.fields).map((k) =>
+      h("label", { className: wide(k) ? "wide" : "" }, LABELS[k], input(draft, k)))),
+    h("div", { className: "actions" }, h("button", { onclick: closeDialog }, "Cancel"),
+      h("button", { className: "primary", onclick: async () => {
+        await api("PUT", "/api/settings", { defaults: draft.fields });
+        closeDialog();
+        await refresh();
+        toast("Defaults saved.");
+      } }, "Save defaults")));
 };
 
 /* ---- wiring ---- */
