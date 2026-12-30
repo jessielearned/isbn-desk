@@ -120,3 +120,14 @@ dialog::backdrop { background: rgb(22 34 42 / .55); }
   main { padding: 12px; } .scan-row { flex-wrap: wrap; } #scan-box { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.shot { --w: 74px; cursor: pointer; }
+button.cover.shot { cursor: pointer; }
+.scan-actions { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 6px 0 14px; }
+.scan-actions .link { white-space: normal; text-align: left; }
+.editor { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+.editor p { margin: 0 0 4px; }
+.editor img { display: block; max-width: 100%; max-height: 46vh; background: #e8edec; }
+.stage { position: relative; display: inline-block; cursor: crosshair; touch-action: none; user-select: none; }
+.sel { position: absolute; border: 2px solid var(--cloth); background: rgb(255 223 107 / .3); pointer-events: none; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }

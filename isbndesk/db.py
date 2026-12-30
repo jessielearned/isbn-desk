@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS items(
   sources TEXT NOT NULL DEFAULT '{}', covers TEXT NOT NULL DEFAULT '[]',
   errors TEXT NOT NULL DEFAULT '{}', rev INTEGER NOT NULL DEFAULT 1, exported TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS items_batch ON items(batch_id);
+CREATE TABLE IF NOT EXISTS photos(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  pos INTEGER NOT NULL, rotate INTEGER NOT NULL, crop TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX IF NOT EXISTS photos_item ON photos(item_id);
 CREATE TABLE IF NOT EXISTS cache(source TEXT, isbn TEXT, at REAL, record TEXT, PRIMARY KEY(source, isbn));
 """
 FIELDS = ("sku", "title", "author", "illustrator", "publisher", "place", "year", "binding",
@@ -68,7 +72,11 @@ def batches():
 def items(batch_id, ids=None):
     with connect() as c:
         rows = c.execute("SELECT * FROM items WHERE batch_id=? ORDER BY id", (batch_id,)).fetchall()
-    return [as_item(r) for r in rows if ids is None or r["id"] in ids]
+        scans = {}
+        for p in c.execute("SELECT p.id, p.item_id, p.rev FROM photos p JOIN items i ON i.id=p.item_id "
+                           "WHERE i.batch_id=? ORDER BY p.pos", (batch_id,)):
+            scans.setdefault(p["item_id"], []).append({"id": p["id"], "rev": p["rev"]})
+    return [{**as_item(r), "scans": scans.get(r["id"], [])} for r in rows if ids is None or r["id"] in ids]
 
 
 def add_item(batch_id, isbn, fields, status):

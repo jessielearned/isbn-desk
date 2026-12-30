@@ -14,6 +14,7 @@ dependencies = [
   "isbnlib>=3.10.14",
   "isbntools>=4.3.29",
   "isbnlib-loc>=1.0.2",
+  "pillow>=10",
   # isbnlib imports pkg_resources, which setuptools 81+ no longer ships
   "setuptools<81",
 ]

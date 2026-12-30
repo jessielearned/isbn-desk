@@ -7,6 +7,7 @@ A web app you run on your own computer to look up books by ISBN, prepare listing
 - Metadata from several sources, merged in the order you choose. You can pick a different source's value for any field.
 - Cover thumbnails in three sizes, with a large version of each.
 - Choose default values for new books, such as condition and jacket condition.
+- Scan photos of your copies from a USB flatbed or multifunction printer.
 - Set condition, price, location and other fields for many books at once.
 - Export for HomeBase (AbeBooks), Biblio, CSV or TSV, with a check for missing prices, duplicate IDs and similar problems first.
 
@@ -38,9 +39,26 @@ The app opens at <http://localhost:5057>. Options: `--port 8080`, `--no-browser`
 
 Add keys under **Sources and settings**, or set `GOOGLE_BOOKS_API_KEY` and `ISBNDB_API_KEY` in the environment. A source without its key is skipped.
 
+## Scanning photos
+
+Open a book's **Details** and choose **Scan a photo**. The first time, you pick a scanner and resolution. Each scan is cropped to the book automatically, and you can click a photo to crop, rotate, delete or make it the main one. The full scan is kept, so a crop can be redone.
+
+| System | What it uses | What you need |
+| --- | --- | --- |
+| Windows | Windows Image Acquisition (WIA) | The scanner's Windows driver |
+| WSL | WIA, through Windows PowerShell | The scanner's Windows driver |
+| Linux | SANE | `sudo apt install sane-utils` |
+
+- Only flatbed scanning is supported, not document feeders. Scanners that are only on the network are not searched for, though ones already installed in Windows or SANE may appear.
+- If a scanner is not found, first check that it works in Windows Scan or `scanimage -L`.
+- A white book on a white scanner lid may need cropping by hand.
+- To try the feature without hardware on Linux, start the app with `ISBN_DESK_TEST_SCANNER=1`.
+
+The export window can download scanned photos as a ZIP, named `ID.jpg`, `ID_1.jpg`, `ID_2.jpg`. For Biblio, [tell them your naming convention first](https://help.biblio.com/en/support/solutions/articles/70000654505), then upload the files by FTP. AbeBooks inventory files accept only [web links to photos](https://www.abebooks.com/developer/images/overview), so scans have to be added there separately.
+
 ## Where your data lives
 
-Batches, settings and keys are stored in `~/.local/share/isbn-desk`, outside this repository. Set `ISBN_DESK_DATA` to use another folder. Keys are saved in plain text in `config.json`, readable only by your user account on Linux and macOS. The browser is never sent a saved key.
+Batches, scanned photos, settings and keys are stored in `~/.local/share/isbn-desk`, outside this repository. Set `ISBN_DESK_DATA` to use another folder. Keys are saved in plain text in `config.json`, readable only by your user account on Linux and macOS. The browser is never sent a saved key.
 
 ## Exporting
 

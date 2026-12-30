@@ -137,9 +137,11 @@ function draw() {
 }
 
 function chosenCover(item) {
-  return item.covers.find((c) => c.large === item.fields.cover) || item.covers[0] ||
+  // A cover picked by hand comes first, then a scan of the actual copy.
+  return item.covers.find((c) => c.large === item.fields.cover) || scans(item)[0] || item.covers[0] ||
     photos(item).map((u) => ({ thumb: u, large: u }))[0] || null;
 }
+const scans = (item) => (item.scans || []).map((p) => ({ id: p.id, scan: true, thumb: `/photos/${p.id}/thumb?v=${p.rev}`, large: `/photos/${p.id}/full?v=${p.rev}` }));
 const photos = (item) => (item.fields.photos || "").match(/https?:\/\/\S+/g) || [];
 
 function coverEl(cover, title, cls = "") {
@@ -153,9 +155,9 @@ function coverEl(cover, title, cls = "") {
 function viewCover(cover, title) {
   const note = h("p", { className: "soft" }, "Loading the large image");
   const img = h("img", { alt: `Cover of ${title}` });
-  img.onload = () => { note.textContent = `${img.naturalWidth} by ${img.naturalHeight} pixels${cover.source ? `, from ${app.sources[cover.source].name}` : ""}`; };
+  img.onload = () => { note.textContent = `${img.naturalWidth} by ${img.naturalHeight} pixels${cover.source ? `, from ${app.sources[cover.source].name}` : cover.scan ? ", your scan" : ""}`; };
   img.onerror = () => {
-    if (img.src !== cover.thumb) { img.src = cover.thumb; cover = { ...cover, large: cover.thumb }; }
+    if (!img.dataset.retried) { img.dataset.retried = "1"; img.src = cover.thumb; }
     else note.textContent = "This image could not be loaded.";
   };
   img.src = cover.large;
@@ -280,8 +282,9 @@ function drawDrawer(item) {
     h("div", { className: "drawer-head" }, h("h2", {}, title), h("button", { onclick: closeDrawer }, "Close")),
     preview && h("p", {}, "Not saved yet. ", h("button", { className: "primary", onclick: () => addText(item.isbn).then(closeDrawer) }, "Add to batch")),
     h("div", { className: "covers" }, coverEl(cover, title, "main"),
-      item.covers.length > 1 && item.covers.map((c) => h("button", { type: "button", className: `cover alt${c === cover ? " on" : ""}`,
+      (item.covers.length > 1 || (item.scans?.length && item.covers.length)) && item.covers.map((c) => h("button", { type: "button", className: `cover alt${c === cover ? " on" : ""}`,
         "aria-label": `Use this cover from ${app.sources[c.source].name}`, onclick: () => pick(c) }, h("img", { src: c.thumb, alt: "" })))),
+    item.id && h("section", { id: "scans" }, scanSection(item)),
     ...(item.isbn ? [h("p", { className: "soft" }, `ISBN ${item.isbn}`),
       h("div", { className: "links" },
         h("a", { href: `https://www.abebooks.com/servlet/SearchResults?isbn=${isbn}`, target: "_blank", rel: "noreferrer" }, "Prices on AbeBooks"),
@@ -291,6 +294,114 @@ function drawDrawer(item) {
       h("label", {}, label, input(item, field)), alternatives(field))))].filter(Boolean));
   $("drawer").hidden = false;
   document.body.classList.add("with-drawer");
+}
+
+/* ---- scanning photos ---- */
+let scanning = null; // id of the book being scanned
+const scannerName = () => store.get("scanner-name");
+
+function scanSection(item) {
+  const shots = scans(item), busy = scanning !== null;
+  return [h("h3", {}, "Photos of this copy"),
+    shots.length > 0 && h("div", { className: "covers" }, shots.map((p, n) => h("button", { type: "button", className: "cover shot",
+      "aria-label": `Edit photo ${n + 1}`, onclick: () => editPhoto(item.id, p.id) }, h("img", { src: p.thumb, alt: "" })))),
+    h("div", { className: "scan-actions" },
+      h("button", { disabled: busy, onclick: () => (store.get("scanner") ? scanPhoto(item.id) : chooseScanner(item.id)) },
+        busy ? (scanning === item.id ? "Scanning" : "Scanning another book") : shots.length ? "Scan another photo" : "Scan a photo"),
+      h("button", { className: "link", disabled: busy, onclick: () => chooseScanner(null) }, scannerName() ? `${scannerName()}, ${store.get("scan-dpi")} dpi` : "Choose a scanner"))]
+    .filter(Boolean);
+}
+// Redraw only this part, so text being typed elsewhere in the panel is not lost.
+function drawScans() {
+  const item = items.find((i) => i.id === openId);
+  if (item && $("scans")) $("scans").replaceChildren(...scanSection(item));
+}
+
+async function scanPhoto(id) {
+  scanning = id;
+  drawScans();
+  try {
+    await api("POST", `/api/items/${id}/scan`, { scanner: store.get("scanner"), dpi: Number(store.get("scan-dpi")) });
+    await refresh();
+    toast("Photo added.");
+  } catch { /* already shown */ } finally { scanning = null; drawScans(); }
+}
+
+async function chooseScanner(thenScan) {
+  const list = h("div"), dpi = h("select"), go = h("button", { className: "primary", disabled: true }, thenScan ? "Scan" : "Use this scanner");
+  let pick = null;
+  const look = async () => {
+    list.replaceChildren(h("p", { className: "soft" }, "Looking for scanners"));
+    go.disabled = true;
+    let r;
+    try { r = await api("GET", "/api/scanners"); }
+    catch { list.replaceChildren(h("p", { className: "bad" }, "The search for scanners failed.")); return; }
+    pick = r.scanners.find((s) => s.id === store.get("scanner")) || r.scanners[0] || null;
+    go.disabled = !pick;
+    dpi.replaceChildren(...r.resolutions.map((d) => h("option", { value: d }, `${d} dpi`)));
+    dpi.value = store.get("scan-dpi") || 200;
+    list.replaceChildren(...r.scanners.map((s) => h("label", { className: "choice" },
+      h("input", { type: "radio", name: "scanner", checked: s === pick, onchange: () => { pick = s; } }), h("span", {}, s.name))),
+    ...(r.scanners.length ? [] : [h("p", {}, "No scanner found. Connect it by USB, switch it on, and make sure it works in your computer’s own scanning app.")]),
+    ...r.messages.map((m) => h("p", { className: "warn" }, m)));
+  };
+  go.onclick = () => {
+    store.set("scanner", pick.id);
+    store.set("scanner-name", pick.name);
+    store.set("scan-dpi", dpi.value);
+    closeDialog();
+    drawScans();
+    if (thenScan) scanPhoto(thenScan);
+  };
+  showDialog(h("h2", {}, "Choose a scanner"), list,
+    h("label", { className: "inline" }, "Resolution", dpi),
+    h("p", { className: "soft" }, "200 dpi suits most covers. Higher settings scan more slowly."),
+    h("div", { className: "actions" }, h("button", { onclick: closeDialog }, "Cancel"), h("button", { onclick: look }, "Search again"), go));
+  await look();
+}
+
+function editPhoto(itemId, photoId) {
+  let box = null, version = Date.now();
+  const img = h("img", { alt: "The whole scan", draggable: "false" }), sel = h("div", { className: "sel", hidden: true }), result = h("img", { alt: "Cropped photo" });
+  const stage = h("div", { className: "stage" }, img, sel);
+  const apply = h("button", { disabled: true, onclick: () => change({ crop: box }) }, "Crop to selection");
+  const show = () => {
+    version += 1;
+    img.src = `/photos/${photoId}/whole?v=${version}`;
+    result.src = `/photos/${photoId}/full?v=${version}`;
+    box = null; sel.hidden = true; apply.disabled = true;
+  };
+  const change = async (what) => { try { await api("PATCH", `/api/photos/${photoId}`, what); } catch { return; } show(); await refresh(); drawScans(); };
+  const at = (e) => {
+    const r = img.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  };
+  stage.onpointerdown = (e) => {
+    const [x, y] = at(e);
+    stage.setPointerCapture(e.pointerId);
+    stage.onpointermove = (m) => {
+      const [a, b] = at(m);
+      box = [Math.min(x, a), Math.min(y, b), Math.max(x, a), Math.max(y, b)];
+      sel.hidden = false;
+      for (const [k, v] of Object.entries({ left: box[0], top: box[1], width: box[2] - box[0], height: box[3] - box[1] })) sel.style[k] = `${v * 100}%`;
+      apply.disabled = box[2] - box[0] < 0.02 || box[3] - box[1] < 0.02;
+    };
+  };
+  stage.onpointerup = stage.onpointercancel = () => { stage.onpointermove = null; };
+  show();
+  showDialog(h("h2", {}, "Edit photo"),
+    h("p", { className: "soft" }, "The book’s edges are found automatically. To change them, drag across the whole scan on the left."),
+    h("div", { className: "editor" }, h("div", {}, h("p", {}, "Whole scan"), stage), h("div", {}, h("p", {}, "Photo"), result)),
+    h("div", { className: "tools" }, apply,
+      h("button", { onclick: () => change({ crop: "auto" }) }, "Find edges again"),
+      h("button", { onclick: () => change({ crop: "none" }) }, "Use whole scan"),
+      h("button", { onclick: () => change({ turn: -90 }) }, "Rotate left"),
+      h("button", { onclick: () => change({ turn: 90 }) }, "Rotate right"),
+      h("button", { onclick: () => change({ first: true }).then(() => toast("This is now the main photo.")) }, "Make main photo")),
+    h("div", { className: "actions" },
+      h("button", { className: "danger", onclick: () => confirmDialog("Delete this photo?", "You would need to scan it again.", "Delete photo",
+        async () => { await api("DELETE", `/api/photos/${photoId}`); await refresh(); drawScans(); }) }, "Delete photo"),
+      h("button", { className: "primary", onclick: closeDialog }, "Done")));
 }
 
 /* ---- adding ---- */
@@ -396,14 +507,24 @@ $("export").onclick = async () => {
   const synRow = h("label", { className: "choice" }, syn, h("span", {}, "Add the publisher’s synopsis to the description"));
   const stockRow = h("label", { className: "choice" }, stock, h("span", {}, "Use the looked-up cover when a book has no photo of its own. Check that you have the right to use these images."));
 
-  const save = async (skip) => {
-    const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ batch: batchId, ids, format: fmt, skip, options: { synopsis: syn.checked, stock_covers: stock.checked } }) });
-    if (!r.ok) { toast((await r.json().catch(() => ({}))).error || "The export failed."); return; }
-    const name = r.headers.get("Content-Disposition").match(/filename="(.+?)"/)[1];
+  const shot = items.filter((i) => i.scans.length && (!ids || ids.includes(i.id))).length;
+  const photoRow = shot > 0 && h("p", {}, h("button", { onclick: () => download("/api/photos/zip", { batch: batchId, ids }) },
+    `Download scanned photos for ${shot} ${shot === 1 ? "book" : "books"}`),
+  h("span", { className: "soft" }, " A ZIP with each photo named by item ID. Photos are not part of the listing file."));
+
+  const download = async (path, data) => {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+    if (!r.ok) { toast((await r.json().catch(() => ({}))).error || "The export failed."); return null; }
+    const name = r.headers.get("Content-Disposition").match(/filename="?([^";]+)"?/)[1];
     const url = URL.createObjectURL(await r.blob());
     h("a", { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return { r, name };
+  };
+  const save = async (skip) => {
+    const done = await download("/api/export", { batch: batchId, ids, format: fmt, skip, options: { synopsis: syn.checked, stock_covers: stock.checked } });
+    if (!done) return;
+    const { r, name } = done;
     closeDialog();
     const n = r.headers.get("X-Item-Count");
     toast(`Exported ${n} ${n === "1" ? "book" : "books"} to ${name}`);
@@ -431,7 +552,7 @@ $("export").onclick = async () => {
   showDialog(h("h2", {}, ids ? `Export ${ids.length} selected` : "Export this batch"),
     ...Object.entries(app.formats).map(([k, name]) => h("label", { className: "choice" },
       h("input", { type: "radio", name: "fmt", value: k, checked: k === fmt, onchange: () => { fmt = k; check(); } }), h("span", {}, name))),
-    synRow, stockRow, report, actions);
+    synRow, stockRow, photoRow || "", report, actions);
   await check();
 };
 
@@ -493,7 +614,7 @@ $("new-batch").onclick = () => newBatch().then(() => { $("scan-box").focus(); })
 $("batch-name").onchange = async (e) => { await api("PATCH", `/api/batches/${batchId}`, { name: e.target.value }); await refresh(); };
 $("delete-batch").onclick = () => {
   const b = app.batches.find((x) => x.id === batchId);
-  confirmDialog(`Delete “${b.name}”?`, `This removes ${b.count} ${b.count === 1 ? "book" : "books"} and everything you entered for them. Files you exported are not affected.`,
+  confirmDialog(`Delete “${b.name}”?`, `This removes ${b.count} ${b.count === 1 ? "book" : "books"} and everything you entered for them, including scanned photos. Files you exported are not affected.`,
     "Delete batch", async () => { await api("DELETE", `/api/batches/${batchId}`); batchId = undefined; closeDrawer(); $("rows").replaceChildren(); await refresh(); });
 };
 $("all").onchange = (e) => {
@@ -510,7 +631,7 @@ $("bulk").onsubmit = (e) => {
 };
 $("bulk").onclick = (e) => {
   const act = e.target.dataset?.act;
-  if (act === "delete") confirmDialog(`Remove ${picked.size} from this batch?`, "Everything you entered for them is lost.", "Remove", () => bulk("delete"));
+  if (act === "delete") confirmDialog(`Remove ${picked.size} from this batch?`, "Everything you entered for them is lost, including scanned photos.", "Remove", () => bulk("delete"));
   else if (act) bulk(act);
 };
 const size = $("cover-size");

@@ -1,13 +1,15 @@
 """HTTP API and the background lookup worker."""
 import json
+import sqlite3
+import tempfile
 import threading
 import time
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from flask import Flask, Response, abort, jsonify, request
+from flask import Flask, Response, abort, jsonify, request, send_file
 
-from . import config, db, exporters, lookup, providers
+from . import config, db, exporters, lookup, photos, providers, scanners
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 CHUNK = 20
@@ -127,7 +129,10 @@ def create_app(start_worker=True):
     @app.delete("/api/batches/<int:bid>")
     def delete_batch(bid):
         with db.connect() as c:
+            gone = [r["id"] for r in c.execute("SELECT p.id FROM photos p JOIN items i ON i.id=p.item_id "
+                                               "WHERE i.batch_id=?", (bid,))]
             c.execute("DELETE FROM batches WHERE id=?", (bid,))
+        photos.delete_files(gone)
         return jsonify(ok=True)
 
     @app.get("/api/batches/<int:bid>/items")
@@ -168,7 +173,9 @@ def create_app(start_worker=True):
             db.update_fields(ids, changes)
         elif action == "delete":
             with db.connect() as c:
+                gone = [r["id"] for i in ids for r in c.execute("SELECT id FROM photos WHERE item_id=?", (i,))]
                 c.executemany("DELETE FROM items WHERE id=?", [(i,) for i in ids])
+            photos.delete_files(gone)
         elif action == "retry":
             with db.connect() as c:
                 rows = [c.execute("SELECT id,isbn FROM items WHERE id=?", (i,)).fetchone() for i in ids]
@@ -246,6 +253,61 @@ def create_app(start_worker=True):
         name = f"{fmt}-{stamp:%Y%m%d-%H%M%S}.{exporters.FORMATS[fmt]['ext']}"
         return Response(payload, mimetype="application/octet-stream", headers={
             "Content-Disposition": f'attachment; filename="{name}"', "X-Item-Count": str(len(found))})
+
+    @app.get("/api/scanners")
+    def list_scanners():
+        found, messages = scanners.find()
+        return jsonify(scanners=found, messages=messages, resolutions=scanners.RESOLUTIONS)
+
+    @app.post("/api/items/<int:iid>/scan")
+    def scan(iid):
+        data = body()
+        with db.connect() as c:
+            if not c.execute("SELECT 1 FROM items WHERE id=?", (iid,)).fetchone():
+                abort(404)
+        try:
+            image = scanners.scan(str(data.get("scanner") or ""), int(data.get("dpi") or 0))
+        except scanners.ScanError as e:
+            return jsonify(error=str(e)), 502
+        try:
+            return jsonify(id=photos.add(iid, image))
+        except OSError:
+            return jsonify(error="The scanner sent an image that could not be read or saved."), 502
+        except sqlite3.IntegrityError:
+            return jsonify(error="That book was removed while it was being scanned."), 409
+
+    @app.get("/photos/<int:pid>/<kind>")
+    def photo_file(pid, kind):
+        photo = photos.get(pid)
+        if not photo or kind not in ("thumb", "full", "whole"):
+            abort(404)
+        if kind == "whole":
+            return Response(photos.whole(photo), mimetype="image/jpeg")
+        return send_file(photos.file(pid, kind), mimetype="image/jpeg")
+
+    @app.patch("/api/photos/<int:pid>")
+    def photo_edit(pid):
+        if not photos.edit(pid, body()):
+            abort(404)
+        return jsonify(ok=True)
+
+    @app.delete("/api/photos/<int:pid>")
+    def photo_delete(pid):
+        photos.remove(pid)
+        return jsonify(ok=True)
+
+    @app.post("/api/photos/zip")
+    def photo_zip():
+        data = body()
+        ids = {int(i) for i in data.get("ids") or []} or None
+        found = [i for i in db.items(int(data["batch"]), ids) if i["scans"]]
+        if not found:
+            return jsonify(error="These books have no scanned photos."), 409
+        out = tempfile.TemporaryFile()
+        photos.write_zip(found, out)
+        out.seek(0)
+        return send_file(out, mimetype="application/zip", as_attachment=True,
+                         download_name=f"photos-{datetime.now():%Y%m%d-%H%M%S}.zip")
 
     app.worker = worker
     return app
