@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS photos(
   id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   pos INTEGER NOT NULL, rotate INTEGER NOT NULL, crop TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS photos_item ON photos(item_id);
+CREATE TABLE IF NOT EXISTS stock(sku TEXT PRIMARY KEY COLLATE NOCASE, isbn TEXT, title TEXT, title_key TEXT,
+  author TEXT, condition TEXT, price TEXT, location TEXT, quantity TEXT, sold INTEGER);
+CREATE INDEX IF NOT EXISTS stock_isbn ON stock(isbn);
+CREATE INDEX IF NOT EXISTS stock_title ON stock(title_key);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value REAL);
 CREATE TABLE IF NOT EXISTS cache(source TEXT, isbn TEXT, at REAL, record TEXT, PRIMARY KEY(source, isbn));
 """
 FIELDS = ("sku", "title", "author", "illustrator", "publisher", "place", "year", "binding",
@@ -119,6 +124,23 @@ def describe(ids, phrases):
                 for p in phrases:
                     fields["description"] = add_phrase(fields.get("description", ""), p)
                 c.execute("UPDATE items SET fields=?, rev=rev+1 WHERE id=?", (json.dumps(fields), i))
+
+
+def take_sku():
+    """Next free item ID, skipping any used in HomeBase or in another batch."""
+    with config.lock:
+        cfg = config.load()
+        number = cfg["sku_next"]
+        with connect() as c:
+            while True:
+                sku = f"{cfg['sku_prefix']}{number:0{cfg['sku_width']}d}"
+                number += 1
+                if not c.execute("SELECT 1 FROM stock WHERE sku=? UNION ALL SELECT 1 FROM items "
+                                 "WHERE json_extract(fields,'$.sku')=? COLLATE NOCASE", (sku, sku)).fetchone():
+                    break
+        cfg["sku_next"] = number
+        config.save(cfg)
+        return sku
 
 
 def claim(limit):

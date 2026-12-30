@@ -134,8 +134,8 @@ def check(items, fmt):
     """List problems as {id, level, text}. Errors stop the export; warnings do not."""
     out, seen = [], {}
 
-    def add(item, level, msg):
-        out.append({"id": item["id"], "level": level, "text": msg,
+    def add(item, level, msg, kind=""):
+        out.append({"id": item["id"], "level": level, "text": msg, "kind": kind,
                     "title": item["fields"].get("title") or item["isbn"] or "Untitled"})
 
     selling = fmt in ("homebase", "biblio")
@@ -158,6 +158,17 @@ def check(items, fmt):
         elif sku.lower() in seen:
             add(item, "error", f"Item ID {sku} is used more than once")
         seen[sku.lower()] = True
+        owner = item.get("sku_owner")
+        if owner and not item.get("sku_same"):
+            add(item, "error" if fmt == "homebase" else "warning",
+                f"Item ID {sku} already belongs to another listing in HomeBase: {owner['title']}", "clash")
+        elif owner:
+            add(item, "warning", f"Already in HomeBase as {sku}. Importing it again could change that listing")
+        have = [s for s in item.get("stock") or [] if not s["sold"] and s["sku"].lower() != sku.lower()]
+        if have:
+            same = "this book" if item["isbn"] else "a book with this title"
+            add(item, "warning", f"You already have {same} for sale: {', '.join(s['sku'] for s in have[:4])}"
+                + (" and more" if len(have) > 4 else ""))
         if not f.get("title"):
             add(item, "error", "No title")
         price = money(f.get("price"))

@@ -1,4 +1,5 @@
 """HTTP API and the background lookup worker."""
+import csv
 import json
 import sqlite3
 import tempfile
@@ -9,7 +10,7 @@ from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, jsonify, request, send_file
 
-from . import config, db, exporters, lookup, photos, providers, scanners
+from . import config, db, exporters, inventory, lookup, photos, providers, scanners
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 CHUNK = 20
@@ -56,7 +57,7 @@ class Worker:
 def create_app(start_worker=True):
     db.init()
     app = Flask(__name__, static_url_path="/static")
-    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # large inventories
     app.json.sort_keys = False  # keep formats and sources in their listed order
     worker = Worker()
     if start_worker:
@@ -101,7 +102,7 @@ def create_app(start_worker=True):
     @app.get("/api/state")
     def state():
         return jsonify(
-            batches=db.batches(), settings=config.public(), standard_phrases=config.PHRASES, vocab=exporters.VOCAB,
+            batches=db.batches(), inventory=inventory.summary(), settings=config.public(), standard_phrases=config.PHRASES, vocab=exporters.VOCAB,
             formats={k: v["name"] for k, v in exporters.FORMATS.items()},
             sources={k: {n: v[n] for n in ("name", "needs_key", "about", "url")}
                      for k, v in providers.SOURCES.items()})
@@ -137,7 +138,7 @@ def create_app(start_worker=True):
 
     @app.get("/api/batches/<int:bid>/items")
     def items(bid):
-        return jsonify(db.items(bid))
+        return jsonify(inventory.annotate(db.items(bid)))
 
     @app.post("/api/batches/<int:bid>/items")
     def add(bid):
@@ -146,14 +147,14 @@ def create_app(start_worker=True):
             abort(404)
         defaults = new_book_defaults()
         if data.get("blank"):
-            iid = db.add_item(bid, "", {**defaults, "sku": config.take_sku()}, "manual")
+            iid = db.add_item(bid, "", {**defaults, "sku": db.take_sku()}, "manual")
             return jsonify(added=[iid], rejected=[])
         good, bad = lookup.extract(str(data.get("text") or ""))
         if len(good) > MAX_ADD:
             return jsonify(error=f"Add at most {MAX_ADD} ISBNs at a time."), 400
         # Defaults a lookup might also supply, such as binding, wait until it has finished.
         defaults = {k: v for k, v in defaults.items() if k not in lookup.LOOKUP_FIELDS}
-        added = [db.add_item(bid, i, {**defaults, "sku": config.take_sku()}, "queued") for i in good]
+        added = [db.add_item(bid, i, {**defaults, "sku": db.take_sku()}, "queued") for i in good]
         worker.wake.set()
         return jsonify(added=added, rejected=bad)
 
@@ -173,6 +174,9 @@ def create_app(start_worker=True):
             db.update_fields(ids, changes)
         elif action == "describe":
             db.describe(ids, [p for p in (str(x).strip() for x in data.get("phrases") or []) if p])
+        elif action == "newid":
+            for i in ids:
+                db.update_fields([i], {"sku": db.take_sku()})
         elif action == "delete":
             with db.connect() as c:
                 gone = [r["id"] for i in ids for r in c.execute("SELECT id FROM photos WHERE item_id=?", (i,))]
@@ -191,7 +195,7 @@ def create_app(start_worker=True):
                 with db.connect() as c:
                     row = c.execute("SELECT * FROM items WHERE id=?", (i,)).fetchone()
                 if row:
-                    fields = {**json.loads(row["fields"]), "sku": config.take_sku()}
+                    fields = {**json.loads(row["fields"]), "sku": db.take_sku()}
                     status = "queued" if row["status"] == "looking" else row["status"]
                     with db.connect() as c:
                         c.execute("INSERT INTO items(batch_id,isbn,status,fields,sources,covers,errors) "
@@ -201,6 +205,19 @@ def create_app(start_worker=True):
             worker.wake.set()
         else:
             abort(400)
+        return jsonify(ok=True)
+
+    @app.put("/api/inventory")
+    def load_inventory():
+        try:
+            return jsonify(inventory.load(str(body().get("text") or "")))
+        except (inventory.InventoryError, csv.Error) as e:
+            known = isinstance(e, inventory.InventoryError)
+            return jsonify(error=str(e) if known else "That file could not be read as a listings export."), 400
+
+    @app.delete("/api/inventory")
+    def clear_inventory():
+        inventory.clear()
         return jsonify(ok=True)
 
     @app.get("/api/lookup")
@@ -227,12 +244,13 @@ def create_app(start_worker=True):
         if fmt not in exporters.FORMATS:
             abort(400)
         found = db.items(int(data["batch"]), {int(i) for i in ids} if ids else None)
-        return found, fmt
+        return inventory.annotate(found), fmt
 
     @app.post("/api/export/check")
     def export_check():
         found, fmt = chosen(body())
-        return jsonify(count=len(found), problems=exporters.check(found, fmt))
+        return jsonify(count=len(found), problems=exporters.check(found, fmt),
+                       inventory=inventory.summary())
 
     @app.post("/api/export")
     def export():

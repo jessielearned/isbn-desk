@@ -46,7 +46,7 @@ DEFAULTS = {
                  "description": "", "notes": ""},
 }
 ENV_KEYS = {"google": "GOOGLE_BOOKS_API_KEY", "isbndb": "ISBNDB_API_KEY"}
-_lock = threading.RLock()
+lock = threading.RLock()
 
 
 def data_dir() -> Path:
@@ -57,7 +57,7 @@ def data_dir() -> Path:
 
 
 def load() -> dict:
-    with _lock:
+    with lock:
         cfg = json.loads(json.dumps(DEFAULTS))
         path = data_dir() / "config.json"
         if path.exists():
@@ -74,7 +74,7 @@ def load() -> dict:
 
 
 def save(cfg: dict) -> None:
-    with _lock:
+    with lock:
         path = data_dir() / "config.json"
         tmp = path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -98,7 +98,7 @@ def public() -> dict:
 
 
 def update(changes: dict) -> None:
-    with _lock:
+    with lock:
         cfg = load()
         for k, v in (changes.get("keys") or {}).items():
             if k in ENV_KEYS and isinstance(v, str):
@@ -135,12 +135,3 @@ def clean_phrases(groups):
         if phrases:
             out.append({"group": " ".join(str(g["group"]).split())[:60] or "Other", "phrases": phrases[:100]})
     return out[:30]
-
-
-def take_sku() -> str:
-    with _lock:
-        cfg = load()
-        number = cfg["sku_next"]
-        cfg["sku_next"] = number + 1
-        save(cfg)
-        return f"{cfg['sku_prefix']}{number:0{cfg['sku_width']}d}"

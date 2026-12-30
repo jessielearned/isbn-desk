@@ -211,6 +211,8 @@ function row(item) {
       item.isbn && f.title && h("span", { className: "soft" }, item.isbn),
       STATUS[item.status] && h("span", { className: waiting(item) ? "soft" : "bad" }, STATUS[item.status]),
       !waiting(item) && errs.length > 0 && h("span", { className: "warn soft" }, `No answer from ${errs.map((s) => app.sources[s]?.name || s).join(", ")}`),
+      item.sku_owner && !item.sku_same && h("span", { className: "bad" }, `Item ID ${f.sku} is used by another listing in HomeBase`),
+      item.stock.length > 0 && h("span", { className: "warn" }, stockNote(item)),
       sent.length > 0 && h("span", { className: "soft" }, `Exported to ${sent.join(" and ")}`)),
     cell("c-id", "sku", "Item ID"), cell("c-sel", "condition", "Condition"), cell("c-sel", "jacket", "Jacket"),
     cell("c-sel", "binding", "Binding"), cell("c-price", "price", "Price", { inputmode: "decimal" }),
@@ -294,6 +296,7 @@ function drawDrawer(item) {
       h("div", { className: "links" },
         h("a", { href: `https://www.abebooks.com/servlet/SearchResults?isbn=${isbn}`, target: "_blank", rel: "noreferrer" }, "Prices on AbeBooks"),
         h("a", { href: `https://www.biblio.com/search.php?stage=1&isbn=${isbn}`, target: "_blank", rel: "noreferrer" }, "Prices on Biblio"))] : []),
+    stockList(item),
     ...errors,
     h("div", { className: "fields" }, DETAIL.map(([field, label, wide]) => {
       const box = input(item, field);
@@ -303,6 +306,45 @@ function drawDrawer(item) {
   $("drawer").hidden = false;
   document.body.classList.add("with-drawer");
 }
+
+/* ---- HomeBase inventory ---- */
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+function stockNote(item) {
+  if (item.sku_same) return `In HomeBase as ${item.sku_owner.sku}`;
+  const live = item.stock.filter((s) => !s.sold).length;
+  const same = item.isbn ? "" : " with this title";
+  return live ? `Already have ${live === 12 ? "12 or more copies" : live === 1 ? "1 copy" : `${live} copies`}${same} for sale` : `Sold before${same}`;
+}
+function stockList(item) {
+  if (!item.stock?.length) return null;
+  return h("section", {}, h("h3", {}, item.isbn ? "This book in HomeBase" : "Same title in HomeBase"),
+    h("ul", { className: "problems" }, item.stock.map((s) => h("li", {}, h("b", {}, s.sku), " ",
+      [s.sold ? "Sold" : "For sale", s.condition, s.price && `$${s.price}`, !s.sold && s.location && `at ${s.location}`].filter(Boolean).join(", ")))));
+}
+
+$("open-inventory").onclick = () => {
+  const inv = app.inventory, file = h("input", { type: "file", accept: ".csv,.txt,.tab,text/*", "aria-label": "HomeBase export file" });
+  const load = h("button", { className: "primary", disabled: true }, inv ? "Replace inventory" : "Load inventory");
+  file.onchange = () => { load.disabled = !file.files.length; };
+  load.onclick = async () => {
+    load.disabled = true;
+    const bytes = await file.files[0].arrayBuffer();
+    let text; // HomeBase writes Windows-1252; a file saved again elsewhere may be UTF-8
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = new TextDecoder("windows-1252").decode(bytes); }
+    let r;
+    try { r = await api("PUT", "/api/inventory", { text }); } catch { load.disabled = false; return; }
+    closeDialog();
+    await refresh();
+    toast(`Loaded ${plural(r.count, "listing")}, ${r.for_sale.toLocaleString()} for sale.`);
+  };
+  showDialog(h("h2", {}, "HomeBase inventory"),
+    h("p", {}, "Load your HomeBase listings to see which books you already have, and to stop new item IDs from clashing with existing ones. This only reads the file. HomeBase is not changed."),
+    h("p", { className: inv ? "" : "soft" }, inv ? `${plural(inv.count, "listing")} loaded on ${new Date(inv.at * 1000).toLocaleString([], { dateStyle: "long", timeStyle: "short" })}. Load a new export whenever HomeBase has changed.` : "No inventory is loaded."),
+    h("h3", {}, "Load an export"),
+    h("p", { className: "soft" }, "In HomeBase, choose File, Export, Listings, then All, and save as CSV or tab-delimited."), file,
+    h("div", { className: "actions" }, inv && h("button", { className: "danger", onclick: async () => { await api("DELETE", "/api/inventory"); closeDialog(); await refresh(); toast("Inventory removed from this app."); } }, "Forget inventory"),
+      h("button", { onclick: closeDialog }, "Cancel"), load));
+};
 
 /* ---- description builder ---- */
 const phrasePattern = (p) => new RegExp(`(^|[.!?]\\s+|\\n\\s*)${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([.!?]+(?=\\s|$)|$)`, "i");
@@ -627,7 +669,16 @@ $("export").onclick = async () => {
     const badBooks = new Set(errors.map((p) => p.id)).size, ready = r.count - badBooks;
     const list = (ps) => h("ul", { className: "problems" }, ps.slice(0, 200).map((p) => h("li", {},
       h("button", { className: "link", onclick: () => { closeDialog(); openDrawer(p.id); } }, p.title), ` ${p.text}`)));
-    report.replaceChildren(h("p", {}, EXPORT_HELP[fmt]),
+    const clashes = [...new Set(r.problems.filter((p) => p.kind === "clash").map((p) => p.id))];
+    const fix = clashes.length > 0 && h("p", {}, h("button", { onclick: async () => {
+      await api("POST", "/api/items/bulk", { ids: clashes, action: "newid" });
+      await refresh();
+      await check();
+    } }, `Give ${clashes.length === 1 ? "1 book a new ID" : `${clashes.length} books new IDs`}`));
+    const checked = fmt === "homebase" && h("p", { className: "soft" }, r.inventory
+      ? `Compared with the HomeBase inventory loaded on ${new Date(r.inventory.at * 1000).toLocaleDateString([], { dateStyle: "long" })}.`
+      : "Not compared with HomeBase. Load your inventory from the sidebar to check for item IDs already in use.");
+    report.replaceChildren(h("p", {}, EXPORT_HELP[fmt]), checked || "", fix || "",
       ...(errors.length ? [h("h3", { className: "bad" }, `${badBooks} of ${r.count} cannot be exported yet`), list(errors)] : []),
       ...(warnings.length ? [h("h3", { className: "warn" }, "Worth checking"), list(warnings)] : []),
       ...(!r.problems.length ? [h("p", {}, `${r.count} ready to export.`)] : []));

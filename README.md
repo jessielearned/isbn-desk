@@ -8,6 +8,7 @@ A web app you run on your own computer to look up books by ISBN, prepare listing
 - Cover thumbnails in three sizes, with a large version of each.
 - Choose default values for new books, such as condition and jacket condition.
 - Build condition descriptions by clicking phrases, for one book or many, with a phrase list you can edit.
+- Check new books against your HomeBase inventory, to catch copies you already have and item IDs already in use.
 - Scan photos of your copies from a USB flatbed or multifunction printer.
 - Set condition, price, location and other fields for many books at once.
 - Export for HomeBase (AbeBooks), Biblio, CSV or TSV, with a check for missing prices, duplicate IDs and similar problems first.
@@ -68,9 +69,18 @@ Batches, scanned photos, settings and keys are stored in `~/.local/share/isbn-de
 The file has the same columns, quoting and Windows-1252 encoding as HomeBase 3's own CSV listings export. In HomeBase, choose **File > Import**, then the option to import from a different file type. Then send the listings to AbeBooks from HomeBase as usual.
 
 - **Back up HomeBase and try one or two books first.**
-- Item IDs start at `N000001`. Choose a prefix HomeBase does not already use, because importing an existing ID could change that listing.
+- Item IDs start at `N000001`. Importing an ID HomeBase already uses could change that listing, so load your inventory first (below).
 - HomeBase's CSV has no image column, so photos are not included.
 - Terms missing from your HomeBase lists, such as Near Fine or Mass Market Paperback, may need to be added under **Tools > Manage Lookup Lists**.
+
+#### Checking against your inventory
+
+In HomeBase, choose **File > Export > Listings > All** and save as CSV or tab-delimited. Load that file under **HomeBase inventory**. The app only reads it.
+
+- New item IDs skip any that HomeBase uses, and an ID that belongs to another listing blocks the export until it is changed.
+- Books you already have for sale, or have sold before, are marked, with their condition and price in **Details**.
+- Books match by ISBN. A book without an ISBN matches by title, so check those yourself.
+- The copy does not update itself. Load a new export after HomeBase changes.
 
 ### Biblio
 
